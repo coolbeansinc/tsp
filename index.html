@@ -34,10 +34,7 @@
       justify-content: center;
     }
 
-    label {
-      font-size: 0.9rem;
-      color: #a0a0b8;
-    }
+    label { font-size: 0.9rem; color: #a0a0b8; }
 
     input[type="number"] {
       width: 70px;
@@ -50,10 +47,7 @@
       text-align: center;
     }
 
-    input[type="number"]:focus {
-      outline: 2px solid #7c5cfc;
-      border-color: transparent;
-    }
+    input[type="number"]:focus { outline: 2px solid #7c5cfc; border-color: transparent; }
 
     button {
       padding: 0.5rem 1.1rem;
@@ -68,23 +62,17 @@
     button:active { transform: scale(0.97); }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    #btn-generate {
-      background: #3a3a55;
-      color: #c9b8ff;
-    }
+    #btn-generate { background: #3a3a55; color: #c9b8ff; }
     #btn-generate:hover:not(:disabled) { background: #4a4a70; }
 
-    #btn-solve {
-      background: #7c5cfc;
-      color: #fff;
-    }
+    #btn-solve { background: #7c5cfc; color: #fff; }
     #btn-solve:hover:not(:disabled) { background: #9070ff; }
 
-    #btn-sweep {
-      background: #c86400;
-      color: #fff;
-    }
+    #btn-sweep { background: #c86400; color: #fff; }
     #btn-sweep:hover:not(:disabled) { background: #e07820; }
+
+    #btn-hull { background: #0e7490; color: #fff; }
+    #btn-hull:hover:not(:disabled) { background: #0f8da8; }
 
     canvas {
       border-radius: 12px;
@@ -117,10 +105,7 @@
     #result.visible { display: flex; }
 
     .result-section { padding: 0.5rem 0; }
-
-    .result-section + .result-section {
-      border-top: 1px solid #2a2a3f;
-    }
+    .result-section + .result-section { border-top: 1px solid #2a2a3f; }
 
     .result-section-header {
       font-size: 0.72rem;
@@ -132,6 +117,7 @@
 
     .brute-header { color: #9070ff; }
     .sweep-header { color: #f09040; }
+    .hull-header  { color: #22d3ee; }
 
     .result-row {
       display: flex;
@@ -144,11 +130,7 @@
     .result-label { color: #a0a0b8; }
     .result-value { color: #e2e2e8; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-    .hint {
-      font-size: 0.75rem;
-      color: #606080;
-      text-align: center;
-    }
+    .hint { font-size: 0.75rem; color: #606080; text-align: center; }
   </style>
 </head>
 <body>
@@ -158,8 +140,9 @@
     <label for="node-count">Nodes (2–10):</label>
     <input type="number" id="node-count" min="2" max="10" value="6" />
     <button id="btn-generate">Generate</button>
-    <button id="btn-solve" disabled>Solve (Brute Force)</button>
-    <button id="btn-sweep" disabled>Solve (Sweep)</button>
+    <button id="btn-solve"  disabled>Solve (Brute Force)</button>
+    <button id="btn-sweep"  disabled>Solve (Sweep)</button>
+    <button id="btn-hull"   disabled>Solve (Hull+Insert)</button>
   </div>
 
   <p class="hint">Brute force checks all (n−1)!/2 unique tours — capped at 10 nodes (9!/2 = 181,440 tours).</p>
@@ -191,41 +174,58 @@
         <span class="result-value" id="res-sweep-dist">—</span>
       </div>
     </div>
+    <div class="result-section" id="hull-section" style="display:none">
+      <div class="result-section-header hull-header">Hull + Farthest Insert</div>
+      <div class="result-row">
+        <span class="result-label">Path</span>
+        <span class="result-value" id="res-hull-path">—</span>
+      </div>
+      <div class="result-row">
+        <span class="result-label">Distance</span>
+        <span class="result-value" id="res-hull-dist">—</span>
+      </div>
+    </div>
   </div>
 
   <script>
-    const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
-    const btnGenerate  = document.getElementById('btn-generate');
-    const btnSolve     = document.getElementById('btn-solve');
-    const btnSweep     = document.getElementById('btn-sweep');
-    const statusEl     = document.getElementById('status');
-    const resultEl     = document.getElementById('result');
+    const canvas      = document.getElementById('canvas');
+    const ctx         = canvas.getContext('2d');
+    const btnGenerate = document.getElementById('btn-generate');
+    const btnSolve    = document.getElementById('btn-solve');
+    const btnSweep    = document.getElementById('btn-sweep');
+    const btnHull     = document.getElementById('btn-hull');
+    const statusEl    = document.getElementById('status');
+    const resultEl    = document.getElementById('result');
     const bruteSection = document.getElementById('brute-section');
     const sweepSection = document.getElementById('sweep-section');
+    const hullSection  = document.getElementById('hull-section');
     const resPath      = document.getElementById('res-path');
     const resDist      = document.getElementById('res-dist');
     const resSweepPath = document.getElementById('res-sweep-path');
     const resSweepDist = document.getElementById('res-sweep-dist');
+    const resHullPath  = document.getElementById('res-hull-path');
+    const resHullDist  = document.getElementById('res-hull-dist');
     const nodeInput    = document.getElementById('node-count');
 
     const PAD    = 40;
     const NODE_R = 10;
 
     const C = {
-      edge:        '#2a2a42',
-      bruteEdge:   '#7c5cfc',
-      sweepEdge:   '#f09040',
-      centroid:    '#f09040',
-      node:        '#3a3a6a',
-      nodeStroke:  '#7c5cfc',
-      label:       '#e2e2e8',
-      startNode:   '#ffb347',
+      edge:       '#2a2a42',
+      bruteEdge:  '#7c5cfc',
+      sweepEdge:  '#f09040',
+      hullEdge:   '#22d3ee',
+      centroid:   '#f09040',
+      node:       '#3a3a6a',
+      nodeStroke: '#7c5cfc',
+      label:      '#e2e2e8',
+      startNode:  '#ffb347',
     };
 
     let nodes       = [];
     let bruteResult = null;
     let sweepResult = null;
+    let hullResult  = null;
 
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -248,10 +248,10 @@
       return total;
     }
 
-    // Heap's algorithm
+    // ── Brute force (Heap's algorithm) ──────────────────────────────────────
+
     function* permutations(arr) {
-      const a = arr.slice();
-      const c = new Array(a.length).fill(0);
+      const a = arr.slice(), c = new Array(a.length).fill(0);
       yield a.slice();
       let i = 1;
       while (i < a.length) {
@@ -261,10 +261,7 @@
           yield a.slice();
           c[i]++;
           i = 1;
-        } else {
-          c[i] = 0;
-          i++;
-        }
+        } else { c[i] = 0; i++; }
       }
     }
 
@@ -281,18 +278,97 @@
       return { order: bestOrder, length: best };
     }
 
+    // ── Sweep (centroid angular sort) ────────────────────────────────────────
+
     function solveSweep() {
       const n  = nodes.length;
       const cx = nodes.reduce((s, p) => s + p.x, 0) / n;
       const cy = nodes.reduce((s, p) => s + p.y, 0) / n;
       const order = Array.from({ length: n }, (_, i) => i)
-        .sort((a, b) => {
-          const angleA = Math.atan2(nodes[a].y - cy, nodes[a].x - cx);
-          const angleB = Math.atan2(nodes[b].y - cy, nodes[b].x - cx);
-          return angleA - angleB;
-        });
+        .sort((a, b) =>
+          Math.atan2(nodes[a].y - cy, nodes[a].x - cx) -
+          Math.atan2(nodes[b].y - cy, nodes[b].x - cx));
       return { order, length: pathLength(order), cx, cy };
     }
+
+    // ── Convex hull (Graham scan) + farthest insertion ───────────────────────
+
+    function cross2d(O, A, B) {
+      return (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
+    }
+
+    function computeHull() {
+      const n = nodes.length;
+      if (n <= 2) return Array.from({ length: n }, (_, i) => i);
+
+      // Topmost point (smallest y) then leftmost as pivot
+      let pivot = 0;
+      for (let i = 1; i < n; i++) {
+        if (nodes[i].y < nodes[pivot].y ||
+           (nodes[i].y === nodes[pivot].y && nodes[i].x < nodes[pivot].x))
+          pivot = i;
+      }
+
+      // Sort remaining by polar angle from pivot
+      const rest = Array.from({ length: n }, (_, i) => i).filter(i => i !== pivot);
+      rest.sort((a, b) => {
+        const c = cross2d(nodes[pivot], nodes[a], nodes[b]);
+        if (Math.abs(c) > 1e-10) return c > 0 ? -1 : 1;
+        return dist(nodes[pivot], nodes[a]) - dist(nodes[pivot], nodes[b]);
+      });
+
+      // Graham scan — keep left turns (cross > 0)
+      const hull = [pivot];
+      for (const idx of rest) {
+        while (hull.length >= 2 &&
+               cross2d(nodes[hull[hull.length - 2]],
+                       nodes[hull[hull.length - 1]],
+                       nodes[idx]) <= 0)
+          hull.pop();
+        hull.push(idx);
+      }
+      return hull;
+    }
+
+    function solveHullInsertion() {
+      const n = nodes.length;
+      if (n <= 2) {
+        const order = Array.from({ length: n }, (_, i) => i);
+        return { order, length: pathLength(order), hull: [...order] };
+      }
+
+      const hull  = computeHull();
+      const inTour = new Set(hull);
+      const tour  = [...hull];
+
+      while (inTour.size < n) {
+        // Pick uninserted node farthest from any current tour node
+        let farthest = -1, farthestDist = -1;
+        for (let i = 0; i < n; i++) {
+          if (inTour.has(i)) continue;
+          let minD = Infinity;
+          for (const t of tour) minD = Math.min(minD, dist(nodes[i], nodes[t]));
+          if (minD > farthestDist) { farthestDist = minD; farthest = i; }
+        }
+
+        // Find cheapest insertion edge: minimise d(Ti, F) + d(F, Ti+1) - d(Ti, Ti+1)
+        let bestDelta = Infinity, bestPos = 0;
+        for (let i = 0; i < tour.length; i++) {
+          const j     = (i + 1) % tour.length;
+          const delta = dist(nodes[tour[i]], nodes[farthest]) +
+                        dist(nodes[farthest], nodes[tour[j]]) -
+                        dist(nodes[tour[i]], nodes[tour[j]]);
+          if (delta < bestDelta) { bestDelta = delta; bestPos = i + 1; }
+        }
+
+        tour.splice(bestPos, 0, farthest);
+        inTour.add(farthest);
+      }
+
+      return { order: tour, length: pathLength(tour), hull };
+    }
+
+    // ── Drawing ──────────────────────────────────────────────────────────────
 
     function drawPath(order, color, dash, blur) {
       ctx.strokeStyle = color;
@@ -313,24 +389,21 @@
     function drawScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Faint background edges
+      // Faint complete graph edges
       ctx.strokeStyle = C.edge;
       ctx.lineWidth   = 1;
-      ctx.setLineDash([]);
-      for (let i = 0; i < nodes.length; i++) {
+      for (let i = 0; i < nodes.length; i++)
         for (let j = i + 1; j < nodes.length; j++) {
           ctx.beginPath();
           ctx.moveTo(nodes[i].x, nodes[i].y);
           ctx.lineTo(nodes[j].x, nodes[j].y);
           ctx.stroke();
         }
-      }
 
-      // Sweep path (dashed orange, drawn under brute force)
+      // Sweep: dashed orange
       if (sweepResult) {
         drawPath(sweepResult.order, C.sweepEdge, [6, 4], 6);
 
-        // Centroid marker
         const { cx, cy } = sweepResult;
         const arm = 7;
         ctx.strokeStyle = C.centroid;
@@ -340,7 +413,6 @@
         ctx.moveTo(cx - arm, cy); ctx.lineTo(cx + arm, cy);
         ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy + arm);
         ctx.stroke();
-        // Angle lines from centroid to each node
         ctx.lineWidth   = 0.75;
         ctx.globalAlpha = 0.2;
         for (const idx of sweepResult.order) {
@@ -352,12 +424,35 @@
         ctx.globalAlpha = 1;
       }
 
-      // Brute force path (solid purple, on top)
-      if (bruteResult) {
-        drawPath(bruteResult.order, C.bruteEdge, [], 8);
+      // Hull+Insert: subtle polygon fill, then dashed cyan tour
+      if (hullResult) {
+        const { hull, order } = hullResult;
+
+        // Convex hull polygon
+        ctx.globalAlpha = 0.07;
+        ctx.fillStyle   = C.hullEdge;
+        ctx.beginPath();
+        ctx.moveTo(nodes[hull[0]].x, nodes[hull[0]].y);
+        for (let i = 1; i < hull.length; i++)
+          ctx.lineTo(nodes[hull[i]].x, nodes[hull[i]].y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = C.hullEdge;
+        ctx.lineWidth   = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+
+        // Full insertion tour
+        drawPath(order, C.hullEdge, [4, 3], 6);
       }
 
-      // Nodes
+      // Brute force: solid purple, on top
+      if (bruteResult) drawPath(bruteResult.order, C.bruteEdge, [], 8);
+
+      // Nodes (always on top)
       for (let i = 0; i < nodes.length; i++) {
         const { x, y } = nodes[i];
         const isStart   = i === 0;
@@ -368,20 +463,19 @@
         ctx.strokeStyle = isStart ? C.startNode : C.nodeStroke;
         ctx.lineWidth   = 2;
         ctx.stroke();
-        ctx.fillStyle   = C.label;
-        ctx.font        = `bold ${NODE_R}px system-ui, sans-serif`;
-        ctx.textAlign   = 'center';
+        ctx.fillStyle    = C.label;
+        ctx.font         = `bold ${NODE_R}px system-ui, sans-serif`;
+        ctx.textAlign    = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(i, x, y);
       }
     }
 
     function updateResultPanel() {
-      const anyResult = bruteResult || sweepResult;
-      resultEl.classList.toggle('visible', !!anyResult);
-
+      resultEl.classList.toggle('visible', !!(bruteResult || sweepResult || hullResult));
       bruteSection.style.display = bruteResult ? '' : 'none';
       sweepSection.style.display = sweepResult ? '' : 'none';
+      hullSection.style.display  = hullResult  ? '' : 'none';
 
       if (bruteResult) {
         resPath.textContent = [...bruteResult.order, bruteResult.order[0]].join(' → ');
@@ -391,43 +485,43 @@
         resSweepPath.textContent = [...sweepResult.order, sweepResult.order[0]].join(' → ');
         resSweepDist.textContent = sweepResult.length.toFixed(2) + ' px';
       }
+      if (hullResult) {
+        resHullPath.textContent = [...hullResult.order, hullResult.order[0]].join(' → ');
+        resHullDist.textContent = hullResult.length.toFixed(2) + ' px';
+      }
+    }
+
+    function setAllButtons(disabled) {
+      btnSolve.disabled = btnSweep.disabled = btnHull.disabled = btnGenerate.disabled = disabled;
     }
 
     function factorial(n) { let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
+
+    // ── Event listeners ──────────────────────────────────────────────────────
 
     btnGenerate.addEventListener('click', () => {
       let n = parseInt(nodeInput.value, 10);
       n = clamp(isNaN(n) ? 6 : n, 2, 10);
       nodeInput.value = n;
-
-      bruteResult = null;
-      sweepResult = null;
+      bruteResult = sweepResult = hullResult = null;
       generateNodes(n);
       drawScene();
       updateResultPanel();
-
-      btnSolve.disabled = false;
-      btnSweep.disabled = false;
+      btnSolve.disabled = btnSweep.disabled = btnHull.disabled = false;
       statusEl.textContent = `${n} nodes placed. Run a solver to find a path.`;
     });
 
     btnSolve.addEventListener('click', () => {
       if (!nodes.length) return;
-      btnSolve.disabled = true;
-      btnGenerate.disabled = true;
-      btnSweep.disabled = true;
+      setAllButtons(true);
       statusEl.textContent = 'Solving…';
-
       setTimeout(() => {
         bruteResult = solveBruteForce();
         drawScene();
         updateResultPanel();
-
         const checked = nodes.length >= 3 ? factorial(nodes.length - 1) / 2 : 1;
         statusEl.textContent = `Brute force done — checked ${checked.toLocaleString()} unique tours.`;
-        btnSolve.disabled = false;
-        btnGenerate.disabled = false;
-        btnSweep.disabled = false;
+        setAllButtons(false);
       }, 20);
     });
 
@@ -437,6 +531,19 @@
       drawScene();
       updateResultPanel();
       statusEl.textContent = 'Sweep done — nodes sorted by angle from centroid.';
+    });
+
+    btnHull.addEventListener('click', () => {
+      if (!nodes.length) return;
+      hullResult = solveHullInsertion();
+      drawScene();
+      updateResultPanel();
+      const n = nodes.length;
+      const hullSize = hullResult.hull.length;
+      const interior = n - hullSize;
+      statusEl.textContent =
+        `Hull+Insert done — ${hullSize} hull node${hullSize !== 1 ? 's' : ''}, ` +
+        `${interior} interior node${interior !== 1 ? 's' : ''} inserted by farthest-first.`;
     });
 
     drawScene();
