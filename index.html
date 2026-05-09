@@ -139,7 +139,7 @@
     <button id="btn-solve" disabled>Solve (Brute Force)</button>
   </div>
 
-  <p class="hint">Brute force checks every permutation — capped at 10 nodes (10! = 3.6M paths).</p>
+  <p class="hint">Brute force checks all (n−1)!/2 unique tours — capped at 10 nodes (9!/2 = 181,440 tours).</p>
 
   <canvas id="canvas" width="560" height="420"></canvas>
 
@@ -227,12 +227,13 @@
 
     function solveBruteForce() {
       const n = nodes.length;
-      // Fix node 0 as start; permute the rest
       const rest = Array.from({ length: n - 1 }, (_, i) => i + 1);
       let best = Infinity;
       let bestOrder = null;
 
       for (const perm of permutations(rest)) {
+        // Each tour and its reverse have equal length; skip the reverse half
+        if (n >= 3 && perm[0] > perm[perm.length - 1]) continue;
         const order = [0, ...perm];
         const len = pathLength(order);
         if (len < best) {
@@ -332,7 +333,8 @@
         resDist.textContent = result.length.toFixed(2) + ' px';
         resultEl.classList.add('visible');
 
-        statusEl.textContent = `Done — checked all ${factorial(nodes.length - 1).toLocaleString()} permutations.`;
+        const checked = nodes.length >= 3 ? factorial(nodes.length - 1) / 2 : 1;
+        statusEl.textContent = `Done — checked all ${checked.toLocaleString()} unique tours.`;
         btnSolve.disabled = false;
         btnGenerate.disabled = false;
       }, 20);
