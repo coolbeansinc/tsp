@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TSP Solver</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f0f13;
+      color: #e2e2e8;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+      gap: 1.5rem;
+    }
+
+    h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      color: #c9b8ff;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    label {
+      font-size: 0.9rem;
+      color: #a0a0b8;
+    }
+
+    input[type="number"] {
+      width: 70px;
+      padding: 0.45rem 0.6rem;
+      border-radius: 8px;
+      border: 1px solid #3a3a55;
+      background: #1a1a2a;
+      color: #e2e2e8;
+      font-size: 1rem;
+      text-align: center;
+    }
+
+    input[type="number"]:focus {
+      outline: 2px solid #7c5cfc;
+      border-color: transparent;
+    }
+
+    button {
+      padding: 0.5rem 1.2rem;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    #btn-generate {
+      background: #3a3a55;
+      color: #c9b8ff;
+    }
+
+    #btn-generate:hover:not(:disabled) { background: #4a4a70; }
+
+    #btn-solve {
+      background: #7c5cfc;
+      color: #fff;
+    }
+
+    #btn-solve:hover:not(:disabled) { background: #9070ff; }
+
+    canvas {
+      border-radius: 12px;
+      border: 1px solid #2a2a3f;
+      background: #13131f;
+      display: block;
+      max-width: 100%;
+    }
+
+    #status {
+      font-size: 0.9rem;
+      color: #a0a0b8;
+      min-height: 1.4rem;
+      text-align: center;
+    }
+
+    #result {
+      background: #1a1a2a;
+      border: 1px solid #2a2a3f;
+      border-radius: 12px;
+      padding: 1rem 1.5rem;
+      min-width: 260px;
+      max-width: 560px;
+      width: 100%;
+      display: none;
+      gap: 0.5rem;
+      flex-direction: column;
+    }
+
+    #result.visible { display: flex; }
+
+    .result-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.9rem;
+      gap: 1rem;
+    }
+
+    .result-label { color: #a0a0b8; }
+    .result-value { color: #c9b8ff; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .hint {
+      font-size: 0.75rem;
+      color: #606080;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Traveling Salesperson Solver</h1>
+
+  <div class="controls">
+    <label for="node-count">Nodes (2–10):</label>
+    <input type="number" id="node-count" min="2" max="10" value="6" />
+    <button id="btn-generate">Generate</button>
+    <button id="btn-solve" disabled>Solve (Brute Force)</button>
+  </div>
+
+  <p class="hint">Brute force checks every permutation — capped at 10 nodes (10! = 3.6M paths).</p>
+
+  <canvas id="canvas" width="560" height="420"></canvas>
+
+  <div id="status">Click "Generate" to place nodes.</div>
+
+  <div id="result">
+    <div class="result-row">
+      <span class="result-label">Optimal path</span>
+      <span class="result-value" id="res-path">—</span>
+    </div>
+    <div class="result-row">
+      <span class="result-label">Total distance</span>
+      <span class="result-value" id="res-dist">—</span>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const btnGenerate = document.getElementById('btn-generate');
+    const btnSolve = document.getElementById('btn-solve');
+    const statusEl = document.getElementById('status');
+    const resultEl = document.getElementById('result');
+    const resPath = document.getElementById('res-path');
+    const resDist = document.getElementById('res-dist');
+    const nodeInput = document.getElementById('node-count');
+
+    const PAD = 40;
+    const NODE_R = 10;
+    const COLORS = {
+      edge: '#2e2e4a',
+      optEdge: '#7c5cfc',
+      node: '#3a3a6a',
+      nodeStroke: '#7c5cfc',
+      label: '#e2e2e8',
+      startNode: '#ffb347',
+    };
+
+    let nodes = [];
+    let bestPath = null;
+
+    function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    function generateNodes(n) {
+      nodes = [];
+      for (let i = 0; i < n; i++) {
+        nodes.push({
+          x: PAD + Math.random() * (canvas.width - 2 * PAD),
+          y: PAD + Math.random() * (canvas.height - 2 * PAD),
+        });
+      }
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    function pathLength(order) {
+      let total = 0;
+      for (let i = 0; i < order.length; i++) {
+        total += dist(nodes[order[i]], nodes[order[(i + 1) % order.length]]);
+      }
+      return total;
+    }
+
+    // Heap's algorithm to generate all permutations
+    function* permutations(arr) {
+      const a = arr.slice();
+      const c = new Array(a.length).fill(0);
+      yield a.slice();
+      let i = 1;
+      while (i < a.length) {
+        if (c[i] < i) {
+          const j = i % 2 === 0 ? 0 : c[i];
+          [a[i], a[j]] = [a[j], a[i]];
+          yield a.slice();
+          c[i]++;
+          i = 1;
+        } else {
+          c[i] = 0;
+          i++;
+        }
+      }
+    }
+
+    function solveBruteForce() {
+      const n = nodes.length;
+      // Fix node 0 as start; permute the rest
+      const rest = Array.from({ length: n - 1 }, (_, i) => i + 1);
+      let best = Infinity;
+      let bestOrder = null;
+
+      for (const perm of permutations(rest)) {
+        const order = [0, ...perm];
+        const len = pathLength(order);
+        if (len < best) {
+          best = len;
+          bestOrder = order.slice();
+        }
+      }
+      return { order: bestOrder, length: best };
+    }
+
+    function drawScene(solution) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw all edges (faint)
+      if (nodes.length > 1) {
+        ctx.strokeStyle = COLORS.edge;
+        ctx.lineWidth = 1;
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            ctx.beginPath();
+            ctx.moveTo(nodes[i].x, nodes[i].y);
+            ctx.lineTo(nodes[j].x, nodes[j].y);
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Draw optimal path
+      if (solution) {
+        const { order } = solution;
+        ctx.strokeStyle = COLORS.optEdge;
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([]);
+        ctx.shadowColor = '#7c5cfc';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(nodes[order[0]].x, nodes[order[0]].y);
+        for (let i = 1; i < order.length; i++) {
+          ctx.lineTo(nodes[order[i]].x, nodes[order[i]].y);
+        }
+        ctx.lineTo(nodes[order[0]].x, nodes[order[0]].y); // close loop
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // Draw nodes
+      for (let i = 0; i < nodes.length; i++) {
+        const { x, y } = nodes[i];
+        const isStart = i === 0;
+
+        ctx.beginPath();
+        ctx.arc(x, y, NODE_R, 0, Math.PI * 2);
+        ctx.fillStyle = isStart ? COLORS.startNode : COLORS.node;
+        ctx.fill();
+        ctx.strokeStyle = isStart ? COLORS.startNode : COLORS.nodeStroke;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = COLORS.label;
+        ctx.font = `bold ${NODE_R}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(i, x, y);
+      }
+    }
+
+    btnGenerate.addEventListener('click', () => {
+      let n = parseInt(nodeInput.value, 10);
+      n = clamp(isNaN(n) ? 6 : n, 2, 10);
+      nodeInput.value = n;
+
+      bestPath = null;
+      resultEl.classList.remove('visible');
+      generateNodes(n);
+      drawScene(null);
+
+      btnSolve.disabled = false;
+      statusEl.textContent = `${n} nodes placed. Click "Solve" to find the optimal path.`;
+    });
+
+    btnSolve.addEventListener('click', () => {
+      if (nodes.length === 0) return;
+
+      btnSolve.disabled = true;
+      btnGenerate.disabled = true;
+      statusEl.textContent = 'Solving…';
+
+      // Defer to let the browser repaint
+      setTimeout(() => {
+        const result = solveBruteForce();
+        bestPath = result;
+
+        drawScene(result);
+
+        const pathStr = [...result.order, result.order[0]].join(' → ');
+        resPath.textContent = pathStr;
+        resDist.textContent = result.length.toFixed(2) + ' px';
+        resultEl.classList.add('visible');
+
+        statusEl.textContent = `Done — checked all ${factorial(nodes.length - 1).toLocaleString()} permutations.`;
+        btnSolve.disabled = false;
+        btnGenerate.disabled = false;
+      }, 20);
+    });
+
+    function factorial(n) {
+      let f = 1;
+      for (let i = 2; i <= n; i++) f *= i;
+      return f;
+    }
+
+    // Initial state
+    drawScene(null);
+    statusEl.textContent = 'Set the number of nodes and click "Generate".';
+  </script>
+</body>
+</html>
