@@ -29,7 +29,7 @@
     .controls {
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: 0.75rem;
       flex-wrap: wrap;
       justify-content: center;
     }
@@ -56,11 +56,11 @@
     }
 
     button {
-      padding: 0.5rem 1.2rem;
+      padding: 0.5rem 1.1rem;
       border-radius: 8px;
       border: none;
       cursor: pointer;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       font-weight: 600;
       transition: opacity 0.15s, transform 0.1s;
     }
@@ -72,15 +72,19 @@
       background: #3a3a55;
       color: #c9b8ff;
     }
-
     #btn-generate:hover:not(:disabled) { background: #4a4a70; }
 
     #btn-solve {
       background: #7c5cfc;
       color: #fff;
     }
-
     #btn-solve:hover:not(:disabled) { background: #9070ff; }
+
+    #btn-sweep {
+      background: #c86400;
+      color: #fff;
+    }
+    #btn-sweep:hover:not(:disabled) { background: #e07820; }
 
     canvas {
       border-radius: 12px;
@@ -101,26 +105,44 @@
       background: #1a1a2a;
       border: 1px solid #2a2a3f;
       border-radius: 12px;
-      padding: 1rem 1.5rem;
+      padding: 0.75rem 1.25rem;
       min-width: 260px;
       max-width: 560px;
       width: 100%;
       display: none;
-      gap: 0.5rem;
       flex-direction: column;
+      gap: 0;
     }
 
     #result.visible { display: flex; }
 
+    .result-section { padding: 0.5rem 0; }
+
+    .result-section + .result-section {
+      border-top: 1px solid #2a2a3f;
+    }
+
+    .result-section-header {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 0.4rem;
+    }
+
+    .brute-header { color: #9070ff; }
+    .sweep-header { color: #f09040; }
+
     .result-row {
       display: flex;
       justify-content: space-between;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       gap: 1rem;
+      line-height: 1.6;
     }
 
     .result-label { color: #a0a0b8; }
-    .result-value { color: #c9b8ff; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .result-value { color: #e2e2e8; font-weight: 600; font-variant-numeric: tabular-nums; }
 
     .hint {
       font-size: 0.75rem;
@@ -137,49 +159,73 @@
     <input type="number" id="node-count" min="2" max="10" value="6" />
     <button id="btn-generate">Generate</button>
     <button id="btn-solve" disabled>Solve (Brute Force)</button>
+    <button id="btn-sweep" disabled>Solve (Sweep)</button>
   </div>
 
   <p class="hint">Brute force checks all (n−1)!/2 unique tours — capped at 10 nodes (9!/2 = 181,440 tours).</p>
 
   <canvas id="canvas" width="560" height="420"></canvas>
 
-  <div id="status">Click "Generate" to place nodes.</div>
+  <div id="status">Set the number of nodes and click "Generate".</div>
 
   <div id="result">
-    <div class="result-row">
-      <span class="result-label">Optimal path</span>
-      <span class="result-value" id="res-path">—</span>
+    <div class="result-section" id="brute-section" style="display:none">
+      <div class="result-section-header brute-header">Brute Force</div>
+      <div class="result-row">
+        <span class="result-label">Path</span>
+        <span class="result-value" id="res-path">—</span>
+      </div>
+      <div class="result-row">
+        <span class="result-label">Distance</span>
+        <span class="result-value" id="res-dist">—</span>
+      </div>
     </div>
-    <div class="result-row">
-      <span class="result-label">Total distance</span>
-      <span class="result-value" id="res-dist">—</span>
+    <div class="result-section" id="sweep-section" style="display:none">
+      <div class="result-section-header sweep-header">Sweep</div>
+      <div class="result-row">
+        <span class="result-label">Path</span>
+        <span class="result-value" id="res-sweep-path">—</span>
+      </div>
+      <div class="result-row">
+        <span class="result-label">Distance</span>
+        <span class="result-value" id="res-sweep-dist">—</span>
+      </div>
     </div>
   </div>
 
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
-    const btnGenerate = document.getElementById('btn-generate');
-    const btnSolve = document.getElementById('btn-solve');
-    const statusEl = document.getElementById('status');
-    const resultEl = document.getElementById('result');
-    const resPath = document.getElementById('res-path');
-    const resDist = document.getElementById('res-dist');
-    const nodeInput = document.getElementById('node-count');
+    const btnGenerate  = document.getElementById('btn-generate');
+    const btnSolve     = document.getElementById('btn-solve');
+    const btnSweep     = document.getElementById('btn-sweep');
+    const statusEl     = document.getElementById('status');
+    const resultEl     = document.getElementById('result');
+    const bruteSection = document.getElementById('brute-section');
+    const sweepSection = document.getElementById('sweep-section');
+    const resPath      = document.getElementById('res-path');
+    const resDist      = document.getElementById('res-dist');
+    const resSweepPath = document.getElementById('res-sweep-path');
+    const resSweepDist = document.getElementById('res-sweep-dist');
+    const nodeInput    = document.getElementById('node-count');
 
-    const PAD = 40;
+    const PAD    = 40;
     const NODE_R = 10;
-    const COLORS = {
-      edge: '#2e2e4a',
-      optEdge: '#7c5cfc',
-      node: '#3a3a6a',
-      nodeStroke: '#7c5cfc',
-      label: '#e2e2e8',
-      startNode: '#ffb347',
+
+    const C = {
+      edge:        '#2a2a42',
+      bruteEdge:   '#7c5cfc',
+      sweepEdge:   '#f09040',
+      centroid:    '#f09040',
+      node:        '#3a3a6a',
+      nodeStroke:  '#7c5cfc',
+      label:       '#e2e2e8',
+      startNode:   '#ffb347',
     };
 
-    let nodes = [];
-    let bestPath = null;
+    let nodes       = [];
+    let bruteResult = null;
+    let sweepResult = null;
 
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -187,25 +233,22 @@
       nodes = [];
       for (let i = 0; i < n; i++) {
         nodes.push({
-          x: PAD + Math.random() * (canvas.width - 2 * PAD),
+          x: PAD + Math.random() * (canvas.width  - 2 * PAD),
           y: PAD + Math.random() * (canvas.height - 2 * PAD),
         });
       }
     }
 
-    function dist(a, b) {
-      return Math.hypot(a.x - b.x, a.y - b.y);
-    }
+    function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
 
     function pathLength(order) {
       let total = 0;
-      for (let i = 0; i < order.length; i++) {
+      for (let i = 0; i < order.length; i++)
         total += dist(nodes[order[i]], nodes[order[(i + 1) % order.length]]);
-      }
       return total;
     }
 
-    // Heap's algorithm to generate all permutations
+    // Heap's algorithm
     function* permutations(arr) {
       const a = arr.slice();
       const c = new Array(a.length).fill(0);
@@ -226,129 +269,177 @@
     }
 
     function solveBruteForce() {
-      const n = nodes.length;
+      const n    = nodes.length;
       const rest = Array.from({ length: n - 1 }, (_, i) => i + 1);
-      let best = Infinity;
-      let bestOrder = null;
-
+      let best = Infinity, bestOrder = null;
       for (const perm of permutations(rest)) {
-        // Each tour and its reverse have equal length; skip the reverse half
         if (n >= 3 && perm[0] > perm[perm.length - 1]) continue;
         const order = [0, ...perm];
-        const len = pathLength(order);
-        if (len < best) {
-          best = len;
-          bestOrder = order.slice();
-        }
+        const len   = pathLength(order);
+        if (len < best) { best = len; bestOrder = order.slice(); }
       }
       return { order: bestOrder, length: best };
     }
 
-    function drawScene(solution) {
+    function solveSweep() {
+      const n  = nodes.length;
+      const cx = nodes.reduce((s, p) => s + p.x, 0) / n;
+      const cy = nodes.reduce((s, p) => s + p.y, 0) / n;
+      const order = Array.from({ length: n }, (_, i) => i)
+        .sort((a, b) => {
+          const angleA = Math.atan2(nodes[a].y - cy, nodes[a].x - cx);
+          const angleB = Math.atan2(nodes[b].y - cy, nodes[b].x - cx);
+          return angleA - angleB;
+        });
+      return { order, length: pathLength(order), cx, cy };
+    }
+
+    function drawPath(order, color, dash, blur) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth   = 2.5;
+      ctx.setLineDash(dash);
+      ctx.shadowColor = color;
+      ctx.shadowBlur  = blur;
+      ctx.beginPath();
+      ctx.moveTo(nodes[order[0]].x, nodes[order[0]].y);
+      for (let i = 1; i < order.length; i++)
+        ctx.lineTo(nodes[order[i]].x, nodes[order[i]].y);
+      ctx.lineTo(nodes[order[0]].x, nodes[order[0]].y);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.setLineDash([]);
+    }
+
+    function drawScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw all edges (faint)
-      if (nodes.length > 1) {
-        ctx.strokeStyle = COLORS.edge;
-        ctx.lineWidth = 1;
-        for (let i = 0; i < nodes.length; i++) {
-          for (let j = i + 1; j < nodes.length; j++) {
-            ctx.beginPath();
-            ctx.moveTo(nodes[i].x, nodes[i].y);
-            ctx.lineTo(nodes[j].x, nodes[j].y);
-            ctx.stroke();
-          }
+      // Faint background edges
+      ctx.strokeStyle = C.edge;
+      ctx.lineWidth   = 1;
+      ctx.setLineDash([]);
+      for (let i = 0; i < nodes.length; i++) {
+        for (let j = i + 1; j < nodes.length; j++) {
+          ctx.beginPath();
+          ctx.moveTo(nodes[i].x, nodes[i].y);
+          ctx.lineTo(nodes[j].x, nodes[j].y);
+          ctx.stroke();
         }
       }
 
-      // Draw optimal path
-      if (solution) {
-        const { order } = solution;
-        ctx.strokeStyle = COLORS.optEdge;
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([]);
-        ctx.shadowColor = '#7c5cfc';
-        ctx.shadowBlur = 8;
+      // Sweep path (dashed orange, drawn under brute force)
+      if (sweepResult) {
+        drawPath(sweepResult.order, C.sweepEdge, [6, 4], 6);
+
+        // Centroid marker
+        const { cx, cy } = sweepResult;
+        const arm = 7;
+        ctx.strokeStyle = C.centroid;
+        ctx.lineWidth   = 1.5;
+        ctx.globalAlpha = 0.7;
         ctx.beginPath();
-        ctx.moveTo(nodes[order[0]].x, nodes[order[0]].y);
-        for (let i = 1; i < order.length; i++) {
-          ctx.lineTo(nodes[order[i]].x, nodes[order[i]].y);
-        }
-        ctx.lineTo(nodes[order[0]].x, nodes[order[0]].y); // close loop
+        ctx.moveTo(cx - arm, cy); ctx.lineTo(cx + arm, cy);
+        ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy + arm);
         ctx.stroke();
-        ctx.shadowBlur = 0;
+        // Angle lines from centroid to each node
+        ctx.lineWidth   = 0.75;
+        ctx.globalAlpha = 0.2;
+        for (const idx of sweepResult.order) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(nodes[idx].x, nodes[idx].y);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
       }
 
-      // Draw nodes
+      // Brute force path (solid purple, on top)
+      if (bruteResult) {
+        drawPath(bruteResult.order, C.bruteEdge, [], 8);
+      }
+
+      // Nodes
       for (let i = 0; i < nodes.length; i++) {
         const { x, y } = nodes[i];
-        const isStart = i === 0;
-
+        const isStart   = i === 0;
         ctx.beginPath();
         ctx.arc(x, y, NODE_R, 0, Math.PI * 2);
-        ctx.fillStyle = isStart ? COLORS.startNode : COLORS.node;
+        ctx.fillStyle   = isStart ? C.startNode : C.node;
         ctx.fill();
-        ctx.strokeStyle = isStart ? COLORS.startNode : COLORS.nodeStroke;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = isStart ? C.startNode : C.nodeStroke;
+        ctx.lineWidth   = 2;
         ctx.stroke();
-
-        ctx.fillStyle = COLORS.label;
-        ctx.font = `bold ${NODE_R}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
+        ctx.fillStyle   = C.label;
+        ctx.font        = `bold ${NODE_R}px system-ui, sans-serif`;
+        ctx.textAlign   = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(i, x, y);
       }
     }
+
+    function updateResultPanel() {
+      const anyResult = bruteResult || sweepResult;
+      resultEl.classList.toggle('visible', !!anyResult);
+
+      bruteSection.style.display = bruteResult ? '' : 'none';
+      sweepSection.style.display = sweepResult ? '' : 'none';
+
+      if (bruteResult) {
+        resPath.textContent = [...bruteResult.order, bruteResult.order[0]].join(' → ');
+        resDist.textContent = bruteResult.length.toFixed(2) + ' px';
+      }
+      if (sweepResult) {
+        resSweepPath.textContent = [...sweepResult.order, sweepResult.order[0]].join(' → ');
+        resSweepDist.textContent = sweepResult.length.toFixed(2) + ' px';
+      }
+    }
+
+    function factorial(n) { let f = 1; for (let i = 2; i <= n; i++) f *= i; return f; }
 
     btnGenerate.addEventListener('click', () => {
       let n = parseInt(nodeInput.value, 10);
       n = clamp(isNaN(n) ? 6 : n, 2, 10);
       nodeInput.value = n;
 
-      bestPath = null;
-      resultEl.classList.remove('visible');
+      bruteResult = null;
+      sweepResult = null;
       generateNodes(n);
-      drawScene(null);
+      drawScene();
+      updateResultPanel();
 
       btnSolve.disabled = false;
-      statusEl.textContent = `${n} nodes placed. Click "Solve" to find the optimal path.`;
+      btnSweep.disabled = false;
+      statusEl.textContent = `${n} nodes placed. Run a solver to find a path.`;
     });
 
     btnSolve.addEventListener('click', () => {
-      if (nodes.length === 0) return;
-
+      if (!nodes.length) return;
       btnSolve.disabled = true;
       btnGenerate.disabled = true;
+      btnSweep.disabled = true;
       statusEl.textContent = 'Solving…';
 
-      // Defer to let the browser repaint
       setTimeout(() => {
-        const result = solveBruteForce();
-        bestPath = result;
-
-        drawScene(result);
-
-        const pathStr = [...result.order, result.order[0]].join(' → ');
-        resPath.textContent = pathStr;
-        resDist.textContent = result.length.toFixed(2) + ' px';
-        resultEl.classList.add('visible');
+        bruteResult = solveBruteForce();
+        drawScene();
+        updateResultPanel();
 
         const checked = nodes.length >= 3 ? factorial(nodes.length - 1) / 2 : 1;
-        statusEl.textContent = `Done — checked all ${checked.toLocaleString()} unique tours.`;
+        statusEl.textContent = `Brute force done — checked ${checked.toLocaleString()} unique tours.`;
         btnSolve.disabled = false;
         btnGenerate.disabled = false;
+        btnSweep.disabled = false;
       }, 20);
     });
 
-    function factorial(n) {
-      let f = 1;
-      for (let i = 2; i <= n; i++) f *= i;
-      return f;
-    }
+    btnSweep.addEventListener('click', () => {
+      if (!nodes.length) return;
+      sweepResult = solveSweep();
+      drawScene();
+      updateResultPanel();
+      statusEl.textContent = 'Sweep done — nodes sorted by angle from centroid.';
+    });
 
-    // Initial state
-    drawScene(null);
-    statusEl.textContent = 'Set the number of nodes and click "Generate".';
+    drawScene();
   </script>
 </body>
 </html>
